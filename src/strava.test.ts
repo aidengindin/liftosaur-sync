@@ -3,13 +3,13 @@ import { StravaClient, StravaConflictError, StravaUploadParams } from "./strava.
 
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
-function makeClient() {
+function makeClient(options: { baseUrl?: string } = {}) {
   return new StravaClient(
     "client-id",
     "client-secret",
     { accessToken: "token", refreshToken: "refresh", expiresAt: FUTURE },
     () => {},
-    { pollIntervalMs: 0, maxPollAttempts: 5 }
+    { pollIntervalMs: 0, maxPollAttempts: 5, ...options }
   );
 }
 
@@ -95,7 +95,7 @@ describe("StravaClient.uploadWorkout", () => {
 
     const activityId = await makeClient().uploadWorkout(PARAMS);
 
-    expect(activityId).toBe(777);
+    expect(activityId).toBe("777");
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[1][0]).toBe("https://www.strava.com/api/v3/uploads/99");
   });
@@ -105,7 +105,7 @@ describe("StravaClient.uploadWorkout", () => {
       jsonResponse({ id: 99, status: "ready", activity_id: 42 })
     );
 
-    expect(await makeClient().uploadWorkout(PARAMS)).toBe(42);
+    expect(await makeClient().uploadWorkout(PARAMS)).toBe("42");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -148,6 +148,37 @@ describe("StravaClient.uploadWorkout", () => {
     fetchMock.mockResolvedValueOnce(new Response("Bad Request", { status: 400 }));
 
     await expect(makeClient().uploadWorkout(PARAMS)).rejects.toThrow(/400/);
+  });
+
+  it("keeps 64-bit ids exact instead of rounding them to a JS number", async () => {
+    // Both ids exceed Number.MAX_SAFE_INTEGER (9007199254740991).
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        '{"id": 12345678987654321, "id_str": "12345678987654321", "status": "processing", "activity_id": null}'
+      )
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        '{"id": 12345678987654321, "id_str": "12345678987654321", "status": "ready", "activity_id": 98765432123456789}'
+      )
+    );
+
+    const activityId = await makeClient().uploadWorkout(PARAMS);
+
+    expect(activityId).toBe("98765432123456789");
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "https://www.strava.com/api/v3/uploads/12345678987654321"
+    );
+  });
+
+  it("uses a configured API base URL", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 99, id_str: "99", status: "processing" }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 99, id_str: "99", activity_id: 1 }));
+
+    await makeClient({ baseUrl: "https://api-v3.strava.com/" }).uploadWorkout(PARAMS);
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api-v3.strava.com/uploads");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api-v3.strava.com/uploads/99");
   });
 
   it("throws when processing never completes", async () => {

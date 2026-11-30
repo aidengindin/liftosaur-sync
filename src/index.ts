@@ -25,7 +25,8 @@ function makeStravaClient(): StravaClient | undefined {
     config.strava.clientId,
     config.strava.clientSecret,
     tokens,
-    (refreshed) => db.saveStravaTokens(refreshed)
+    (refreshed) => db.saveStravaTokens(refreshed),
+    { baseUrl: config.strava.apiBaseUrl }
   );
 }
 
