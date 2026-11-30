@@ -35,6 +35,8 @@ export const config = {
       !!(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET),
     clientId: process.env.STRAVA_CLIENT_ID ?? "",
     clientSecret: process.env.STRAVA_CLIENT_SECRET ?? "",
+    /** API base URL override; empty uses StravaClient.DEFAULT_BASE_URL */
+    apiBaseUrl: process.env.STRAVA_API_BASE_URL ?? "",
   },
   server: {
     port: parseInt(optional("PORT", "3000"), 10),

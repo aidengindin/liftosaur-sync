@@ -48,7 +48,8 @@ if (config.strava.enabled) {
       config.strava.clientId,
       config.strava.clientSecret,
       tokens,
-      (refreshed) => db.saveStravaTokens(refreshed)
+      (refreshed) => db.saveStravaTokens(refreshed),
+      { baseUrl: config.strava.apiBaseUrl }
     );
   } else {
     console.warn(

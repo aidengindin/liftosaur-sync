@@ -76,7 +76,7 @@ describe("syncWorkouts — local timestamps", () => {
       createActivity: vi.fn().mockResolvedValue({ id: 999 }),
     } as unknown as IntervalsClient;
     const strava = {
-      uploadWorkout: vi.fn().mockResolvedValue(1000),
+      uploadWorkout: vi.fn().mockResolvedValue("1000"),
     } as unknown as StravaClient;
 
     await syncWorkouts(liftosaur, { intervals, strava }, db, {
@@ -103,7 +103,7 @@ describe("syncWorkouts — Strava strength upload", () => {
       getAllHistory: vi.fn().mockResolvedValue([WORKOUT]),
     } as unknown as LiftosaurClient;
     const strava = {
-      uploadWorkout: vi.fn().mockResolvedValue(1000),
+      uploadWorkout: vi.fn().mockResolvedValue("1000"),
     } as unknown as StravaClient;
 
     await syncWorkouts(liftosaur, { strava }, db, {});

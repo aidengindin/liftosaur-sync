@@ -29,13 +29,39 @@ export interface StravaUploadParams {
   sets: StravaSet[];
 }
 
-/** Strava's upload status object, polled until `activity_id` or `error` is set. */
+/**
+ * Strava's upload status object, polled until `activityId` or `error` is set.
+ *
+ * Strava ids may be 64-bit, beyond Number.MAX_SAFE_INTEGER, so both ids are
+ * kept as strings and never pass through a JS number (see parseUploadStatus).
+ */
 interface StravaUploadStatus {
-  id: number;
-  external_id?: string;
+  id: string;
   status?: string;
   error?: string | null;
-  activity_id?: number | null;
+  activityId?: string;
+}
+
+/**
+ * Parse an upload status response body without rounding its ids.
+ *
+ * The upload id comes from `id_str`. `activity_id` has no string variant, so
+ * its digits are read from the raw body: JSON.parse would round a 64-bit id.
+ */
+function parseUploadStatus(body: string): StravaUploadStatus {
+  const raw = JSON.parse(body) as {
+    id: number;
+    id_str?: string;
+    status?: string;
+    error?: string | null;
+  };
+  const activityId = /"activity_id"\s*:\s*(\d+)/.exec(body)?.[1];
+  return {
+    id: raw.id_str ?? String(raw.id),
+    status: raw.status,
+    error: raw.error,
+    activityId,
+  };
 }
 
 export class StravaConflictError extends Error {
@@ -54,10 +80,15 @@ export class StravaConflictError extends Error {
 }
 
 export class StravaClient {
-  private static readonly BASE_URL = "https://www.strava.com/api/v3";
+  /**
+   * Strava is moving the API to https://api-v3.strava.com, available from
+   * 2027-01-04; override with the `baseUrl` option (STRAVA_API_BASE_URL).
+   */
+  static readonly DEFAULT_BASE_URL = "https://www.strava.com/api/v3";
   private static readonly TOKEN_URL = "https://www.strava.com/api/v3/oauth/token";
 
   private tokens: StravaTokens;
+  private readonly baseUrl: string;
   private readonly pollIntervalMs: number;
   private readonly maxPollAttempts: number;
 
@@ -66,9 +97,10 @@ export class StravaClient {
     private readonly clientSecret: string,
     tokens: StravaTokens,
     private readonly onTokensRefreshed: (tokens: StravaTokens) => void,
-    options: { pollIntervalMs?: number; maxPollAttempts?: number } = {}
+    options: { baseUrl?: string; pollIntervalMs?: number; maxPollAttempts?: number } = {}
   ) {
     this.tokens = tokens;
+    this.baseUrl = (options.baseUrl || StravaClient.DEFAULT_BASE_URL).replace(/\/+$/, "");
     // Strava's mean processing time is under 2s; poll every second, give up at ~30s.
     this.pollIntervalMs = options.pollIntervalMs ?? 1000;
     this.maxPollAttempts = options.maxPollAttempts ?? 30;
@@ -160,12 +192,13 @@ export class StravaClient {
    * Upload a strength workout with per-set data via the JSON upload format.
    *
    * Uploads are asynchronous: POST returns an upload id, which is polled until
-   * Strava reports an activity id or an error. Resolves with the activity id.
+   * Strava reports an activity id or an error. Resolves with the activity id,
+   * as a string because it may be a 64-bit integer.
    *
    * Throws StravaConflictError when Strava reports the upload as a duplicate,
    * which it determines from `external_id`.
    */
-  async uploadWorkout(params: StravaUploadParams): Promise<number> {
+  async uploadWorkout(params: StravaUploadParams): Promise<string> {
     await this.refreshIfNeeded();
 
     const document = {
@@ -189,7 +222,7 @@ export class StravaClient {
     form.append("name", params.name);
     if (params.description) form.append("description", params.description);
 
-    const response = await fetch(`${StravaClient.BASE_URL}/uploads`, {
+    const response = await fetch(`${this.baseUrl}/uploads`, {
       method: "POST",
       headers: { Authorization: `Bearer ${this.tokens.accessToken}` },
       body: form,
@@ -199,7 +232,7 @@ export class StravaClient {
       throw new Error(`Strava API error ${response.status}: ${await response.text()}`);
     }
 
-    let status = (await response.json()) as StravaUploadStatus;
+    let status = parseUploadStatus(await response.text());
 
     for (let attempt = 0; attempt < this.maxPollAttempts; attempt++) {
       const activityId = StravaClient.readUploadResult(status);
@@ -214,8 +247,8 @@ export class StravaClient {
     );
   }
 
-  private async getUploadStatus(uploadId: number): Promise<StravaUploadStatus> {
-    const response = await fetch(`${StravaClient.BASE_URL}/uploads/${uploadId}`, {
+  private async getUploadStatus(uploadId: string): Promise<StravaUploadStatus> {
+    const response = await fetch(`${this.baseUrl}/uploads/${uploadId}`, {
       headers: { Authorization: `Bearer ${this.tokens.accessToken}` },
     });
 
@@ -225,21 +258,21 @@ export class StravaClient {
       );
     }
 
-    return (await response.json()) as StravaUploadStatus;
+    return parseUploadStatus(await response.text());
   }
 
   /**
    * Inspect an upload status: returns the activity id once ready, undefined
    * while still processing, and throws when the upload failed.
    */
-  private static readUploadResult(status: StravaUploadStatus): number | undefined {
+  private static readUploadResult(status: StravaUploadStatus): string | undefined {
     if (status.error) {
       const duplicate = /duplicate of activity (\d+)/i.exec(status.error);
       if (duplicate) throw new StravaConflictError(duplicate[1]);
       throw new Error(`Strava upload failed: ${status.error}`);
     }
 
-    return status.activity_id ?? undefined;
+    return status.activityId;
   }
 
   getTokens(): StravaTokens {

@@ -148,7 +148,7 @@ async function syncToStrava(
       elapsedTime: record.duration,
       sets,
     });
-    db.markSynced(record.id, "strava", String(activityId));
+    db.markSynced(record.id, "strava", activityId);
   } catch (err) {
     if (err instanceof StravaConflictError) {
       console.log(`  ⚠ Activity already exists in Strava, marking as synced`);
