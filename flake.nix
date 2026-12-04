@@ -110,7 +110,7 @@
       nixosModules.default = { config, lib, pkgs, ... }:
         let
           cfg = config.services.liftosaur-sync;
-          pkg = self.packages.${pkgs.system}.default;
+          pkg = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
         in
         {
           options.services.liftosaur-sync = {
